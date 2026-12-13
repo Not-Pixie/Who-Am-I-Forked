@@ -1,0 +1,138 @@
+package net.fel.who_am_i_forked.client.event;
+
+import net.fel.who_am_i_forked.WhoAmIForked;
+import net.fel.who_am_i_forked.client.overlay.HumoursOverlay;
+import net.fel.who_am_i_forked.client.tooltip.ClientFrankensteinHeartTooltip;
+import net.fel.who_am_i_forked.inventory.tooltip.FrankensteinHeartTooltip;
+import net.fel.who_am_i_forked.organ.MowziesMobOrgans;
+import net.fel.who_am_i_forked.organ.WAICOrgans;
+import net.fel.who_am_i_forked.register.WAICEffect;
+import net.fel.who_am_i_forked.register.WAICEntity;
+import net.fel.who_am_i_forked.register.WAICFluid;
+import net.fel.who_am_i_forked.util.OrganUtil;
+import net.minecraft.client.player.Input;
+import net.minecraft.client.renderer.entity.NoopRenderer;
+import net.minecraft.client.renderer.entity.ThrownItemRenderer;
+import net.minecraft.client.renderer.item.ItemProperties;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
+import net.neoforged.neoforge.client.event.ComputeFovModifierEvent;
+import net.neoforged.neoforge.client.event.EntityRenderersEvent;
+import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
+import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
+import net.neoforged.neoforge.client.event.RegisterClientTooltipComponentFactoriesEvent;
+import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
+import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
+import net.zhaiji.chestcavitybeyond.attachment.ChestCavityData;
+import net.zhaiji.chestcavitybeyond.util.ChestCavityUtil;
+import io.redspace.ironsspellbooks.fluids.SimpleTintedClientFluidType;
+
+public class ClientEventHandler {
+    /**
+     * 处理FOV（视野）修饰符计算事件
+     * 当玩家拥有护心镜器官时，免疫所有FOV改变效果
+     *
+     * @param event FOV修饰符计算事件
+     */
+    public static void handlerComputeFovModifierEvent(ComputeFovModifierEvent event) {
+        // 检查玩家是否有护心镜器官
+        if (ChestCavityUtil.getData(event.getPlayer()).hasOrgan(MowziesMobOrgans.FERROUS_WROUGHTNAUT_HEART_MIRROR.get())) {
+            // 将 FOV 修饰系数设置为 1.0（正常），免疫所有 FOV 改变
+            event.setNewFovModifier(1.0F);
+        }
+    }
+
+    /**
+     * 处理无法移动，优先级为低
+     *
+     * @param event 移动输入更新事件
+     */
+    public static void handlerMovementInputUpdateEvent(MovementInputUpdateEvent event) {
+        // 只影响非乘坐情况
+        if (event.getEntity().getCooldowns().isOnCooldown(MowziesMobOrgans.FERROUS_WROUGHTNAUT_HEART_MIRROR.get()) && !event.getEntity()
+            .isPassenger()) {
+            Input input = event.getInput();
+            input.up = false;
+            input.down = false;
+            input.left = false;
+            input.right = false;
+            input.jumping = false;
+            input.forwardImpulse = 0;
+            input.leftImpulse = 0;
+        }
+    }
+
+    /**
+     * @param event 实体渲染注册
+     */
+    public static void handlerEntityRenderersEvent$RegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
+        event.registerEntityRenderer(WAICEntity.HYDRA_VENOM_BREATH.get(), NoopRenderer::new);
+        event.registerEntityRenderer(WAICEntity.RAILGUN_PROJECTILE.get(), ThrownItemRenderer::new);
+    }
+
+    /**
+     * 注册自定义 tooltip 组件渲染器
+     */
+    public static void handlerRegisterClientTooltipComponentFactoriesEvent(RegisterClientTooltipComponentFactoriesEvent event) {
+        event.register(FrankensteinHeartTooltip.class, tooltip -> new ClientFrankensteinHeartTooltip(tooltip.contents()));
+    }
+
+    /**
+     * 注册龙血流体的客户端渲染扩展
+     */
+    public static void handlerRegisterClientExtensionsEvent(RegisterClientExtensionsEvent event) {
+        ResourceLocation milkStill = ResourceLocation.fromNamespaceAndPath("neoforge", "block/milk_still");
+        event.registerFluidType(new SimpleTintedClientFluidType(milkStill, 0xFFC81E0E), WAICFluid.FIRE_DRAGON_BLOOD_TYPE.get());
+        event.registerFluidType(new SimpleTintedClientFluidType(milkStill, 0xFF1E90C8), WAICFluid.ICE_DRAGON_BLOOD_TYPE.get());
+        event.registerFluidType(new SimpleTintedClientFluidType(milkStill, 0xFF9B30FF), WAICFluid.LIGHTNING_DRAGON_BLOOD_TYPE.get());
+    }
+
+
+    /**
+     * 注册自定义 HUD 图层
+     */
+    public static void handlerRegisterGuiLayersEvent(RegisterGuiLayersEvent event) {
+        event.registerBelow(VanillaGuiLayers.HOTBAR, HumoursOverlay.HUMOURS_HUD, HumoursOverlay::render);
+    }
+
+    /**
+     * 在客户端设置阶段注册弗兰肯斯坦心脏的 ItemProperty（贴图切换）
+     * 此时所有注册表已完成，可以安全地获取物品实例
+     */
+    public static void handlerFMLClientSetupEvent(FMLClientSetupEvent event) {
+        event.enqueueWork(() -> {
+            ItemProperties.register(
+                WAICOrgans.FRANKENSTEIN_HEART.get(),
+                WhoAmIForked.of("frankenstein_heart_active"),
+                (stack, level, entity, seed) -> {
+                    if (entity instanceof LivingEntity living && OrganUtil.isInChest(living, stack)) {
+                        return (
+                                   living.hasEffect(WAICEffect.FIRE_DRAGON_POWER)
+                                   || living.hasEffect(WAICEffect.ICE_DRAGON_POWER)
+                                   || living.hasEffect(WAICEffect.LIGHTNING_DRAGON_POWER)
+                               ) ? 1.0F : 0.0F;
+                    }
+                    return 0.0F;
+                }
+            );
+
+            ItemProperties.register(
+                WAICOrgans.FRANKENSTEIN_HEART.get(),
+                WhoAmIForked.of("frankenstein_heart_super_active"),
+                (stack, level, entity, seed) -> {
+                    if (entity instanceof LivingEntity living && OrganUtil.isInChest(living, stack)) {
+                        return
+                            living.hasEffect(WAICEffect.FIRE_DRAGON_POWER)
+                            && living.hasEffect(WAICEffect.ICE_DRAGON_POWER)
+                            && living.hasEffect(WAICEffect.LIGHTNING_DRAGON_POWER)
+                            || living.hasEffect(WAICEffect.DRAGON_POWER) ? 1.0F : 0.0F;
+                    }
+                    return 0.0F;
+                }
+            );
+        });
+    }
+
+}
